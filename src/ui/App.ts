@@ -12,6 +12,7 @@ import {
   type ProgressService,
   type SceneId,
   type StudentProgressRecord,
+  type SyncStatus,
   type WorkspaceJson,
 } from '../services/progress';
 import { SimulatorEngine } from '../sim/SimulatorEngine';
@@ -24,7 +25,8 @@ import { SceneSelectorModal } from './SceneSelectorModal';
 
 /**
  * Root application controller orchestrating Authentication, Cloud Progress & Blockly Storage,
- * Split-Screen Resizable Layout, Blockly Workspace, Three.js Simulator Engine, and Gamification HUD.
+ * Scratch-style Top Header Bar, Split-Screen Resizable Layout, Blockly Workspace,
+ * Three.js Simulator Engine, and clean Gamification HUD.
  */
 export class App {
   private readonly root: HTMLElement;
@@ -33,11 +35,12 @@ export class App {
   private readonly sound: SoundEffects;
 
   private session: AuthSession | null = null;
-  private currentSceneId: SceneId = 'mars_canyon';
+  private currentSceneId: SceneId = 'sandbox_arena';
   private progressRecords: StudentProgressRecord[] = [];
+  private lastSyncError = '';
   private sensorVisible = true;
   private codePanelCollapsed = false;
-  private leftPaneWidthPct = 42;
+  private leftPaneWidthPct = 44;
 
   // Active workspace instances (mounted only when authenticated)
   private blocklyPanel: BlocklyPanel | null = null;
@@ -59,7 +62,6 @@ export class App {
   async init(): Promise<void> {
     this.root.innerHTML = `<div class="boot-loader">🤖 Warming up robot engines...</div>`;
 
-    // Listen to future auth changes (login / logout / token expiry)
     this.authService.onAuthStateChange((nextSession) => {
       const prevId = this.session?.user.id ?? null;
       const nextId = nextSession?.user.id ?? null;
@@ -99,10 +101,13 @@ export class App {
   }
 
   private async mountSimulatorShell(session: AuthSession): Promise<void> {
+    const appLayout = document.createElement('div');
+    appLayout.className = 'app-layout';
+
     const shell = document.createElement('div');
     shell.className = 'sim-shell';
 
-    // Left Pane: Programs Toolbar + Blockly Workspace
+    // Left Pane: Blockly Workspace
     const leftPane = document.createElement('section');
     leftPane.className = 'left-code-pane';
     leftPane.style.width = `${this.leftPaneWidthPct}%`;
@@ -110,6 +115,7 @@ export class App {
 
     const blocklyHost = document.createElement('div');
     blocklyHost.className = 'blockly-host';
+    leftPane.appendChild(blocklyHost);
 
     // Resizable Split Divider
     const divider = document.createElement('div');
@@ -117,15 +123,32 @@ export class App {
     divider.title = 'Drag to resize coding panel';
     this.dividerEl = divider;
 
-    // Right Pane: 3D Viewport + Overlaid Gamification HUD
+    // Right Pane: 3D Viewport + Clean HUD
     const rightPane = document.createElement('section');
     rightPane.className = 'right-viewport-pane';
 
     const canvasHost = document.createElement('div');
     canvasHost.className = 'three-canvas-host';
 
-    // ---- Programs Toolbar ----
+    // ---- Top Scratch-style Header Bar (Worlds, Programs, Save Status, Student + Logout) ----
     this.programsToolbar = new ProgramsToolbar({
+      onOpenWorlds: () => {
+        this.sound.playClick();
+        this.sceneSelectorModal?.show();
+      },
+      onLogout: async () => {
+        this.sound.playClick();
+        await this.authService.logout();
+        this.session = null;
+        await this.renderRoute();
+      },
+      onRetrySync: () => {
+        if (!this.blocklyPanel) return;
+        void this.performAutosave(this.blocklyPanel.saveState(), true);
+      },
+      onNameRequired: () => {
+        this.hudOverlay?.showToast('✏️ Type a program name first, then click Save!', 'info', 2600);
+      },
       onSaveAs: async (programName) => {
         if (!this.session || !this.blocklyPanel) return;
         this.setSyncBadge('saving');
@@ -137,11 +160,13 @@ export class App {
             programName,
             json,
           );
-          this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'offline');
+          this.programsToolbar?.setProgramName(programName);
+          this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'local');
           this.hudOverlay?.showToast(`💾 Saved "${programName}"!`, 'success');
         } catch (err) {
-          this.setSyncBadge('offline');
-          throw err;
+          const msg = err instanceof Error ? err.message : String(err);
+          this.setSyncBadge('offline', msg);
+          this.hudOverlay?.showToast(`⚠️ Could not save: ${msg}`, 'warning', 4500);
         }
       },
       onOpenMyPrograms: async () => {
@@ -162,30 +187,34 @@ export class App {
           this.currentSceneId,
           programId,
         );
-        this.hudOverlay?.showToast('🗑️ Program deleted', 'info');
+        this.hudOverlay?.showToast('Program deleted', 'info');
       },
       onLoadStarter: () => {
         if (!this.blocklyPanel) return;
         this.sound.playClick();
         const cfg = getSceneConfig(this.currentSceneId);
         this.simEngine?.resetRobot();
+        this.programsToolbar?.setProgramName('');
         this.blocklyPanel.loadState(cfg.starterWorkspace);
         void this.performAutosave(this.blocklyPanel.saveState());
-        this.hudOverlay?.showToast('✨ Starter blocks loaded!', 'info');
+        this.hudOverlay?.showToast('✨ Example blocks loaded!', 'info');
       },
       onClearWorkspace: () => {
         if (!this.blocklyPanel) return;
         this.sound.playClick();
         this.simEngine?.resetRobot();
+        this.programsToolbar?.setProgramName('');
         this.blocklyPanel.clearWorkspace();
         void this.performAutosave(this.blocklyPanel.saveState());
       },
     });
 
-    leftPane.appendChild(this.programsToolbar.element);
-    leftPane.appendChild(blocklyHost);
+    this.programsToolbar.setStudentInfo(
+      session.user.displayName,
+      Boolean(session.user.isDevBypass),
+    );
 
-    // ---- HUD Overlay ----
+    // ---- Clean 3D Viewport HUD ----
     this.hudOverlay = new HudOverlay(
       {
         onRunOrPause: () => this.handleRunOrPause(),
@@ -208,22 +237,10 @@ export class App {
           return this.sensorVisible;
         },
         onToggleMute: () => this.sound.toggleMute(),
-        onOpenWorldSelector: () => {
-          this.sound.playClick();
-          this.sceneSelectorModal?.show();
-        },
         onToggleCodePanel: () => this.toggleCodePanel(),
-        onLogout: async () => {
-          this.sound.playClick();
-          await this.authService.logout();
-          this.session = null;
-          await this.renderRoute();
-        },
       },
       this.sound.isMuted(),
     );
-
-    this.hudOverlay.setStudentInfo(session.user.displayName, Boolean(session.user.isDevBypass));
 
     rightPane.appendChild(canvasHost);
     rightPane.appendChild(this.hudOverlay.element);
@@ -247,7 +264,11 @@ export class App {
     shell.appendChild(leftPane);
     shell.appendChild(divider);
     shell.appendChild(rightPane);
-    this.root.appendChild(shell);
+
+    appLayout.appendChild(this.programsToolbar.element);
+    appLayout.appendChild(shell);
+
+    this.root.appendChild(appLayout);
     this.root.appendChild(this.sceneSelectorModal.element);
     this.root.appendChild(this.missionCompleteModal.element);
     this.root.appendChild(this.programsToolbar.modalsRoot);
@@ -259,13 +280,12 @@ export class App {
       onWorkspaceEdited: (workspaceJson) => {
         void this.performAutosave(workspaceJson);
       },
-      onBlockCountChange: (count) => {
-        this.programsToolbar?.setBlockCount(count);
-      },
     });
 
     // ---- Mount 3D Simulator Engine ----
     const initialScene = getSceneConfig(this.currentSceneId);
+    this.programsToolbar.setWorldName(initialScene.name);
+
     this.simEngine = new SimulatorEngine(canvasHost, initialScene, this.sound, {
       onTelemetry: (telemetry) => {
         this.hudOverlay?.updateTelemetry(telemetry);
@@ -296,6 +316,11 @@ export class App {
         void this.handleMissionComplete(stats);
       },
       onProgramFinished: (reachedGoal) => {
+        const cfg = getSceneConfig(this.currentSceneId);
+        if (cfg.isSandbox) {
+          this.hudOverlay?.showToast('✅ Run finished! Try tweaking your blocks!', 'success', 2400);
+          return;
+        }
         if (!reachedGoal) {
           this.hudOverlay?.showToast(
             '🏁 Program finished! Add a few more blocks to reach the goal pad!',
@@ -306,10 +331,8 @@ export class App {
       },
     });
 
-    // Initial sync badge
-    this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'offline');
+    this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'local');
 
-    // Fetch student's progress rows & restore autosave for initial scene
     await this.refreshStudentProgress();
     await this.loadSceneWorkspace(this.currentSceneId);
   }
@@ -319,8 +342,9 @@ export class App {
     try {
       this.progressRecords = await this.progressService.fetchAllProgress(this.session.user.id);
     } catch (err) {
-      console.warn('Could not fetch student progress:', err);
-      this.setSyncBadge('offline');
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Could not fetch student progress:', msg);
+      this.setSyncBadge('offline', msg);
     }
 
     this.sceneSelectorModal?.updateProgress(this.progressRecords);
@@ -328,6 +352,7 @@ export class App {
 
     const cfg = getSceneConfig(this.currentSceneId);
     const stars = this.getEarnedStarsForScene(this.currentSceneId);
+    this.programsToolbar?.setWorldName(cfg.name);
     this.hudOverlay?.setSceneInfo(cfg, stars);
   }
 
@@ -340,7 +365,6 @@ export class App {
   private async switchScene(sceneId: SceneId): Promise<void> {
     if (this.currentSceneId === sceneId) return;
 
-    // Persist current workspace before leaving
     if (this.blocklyPanel) {
       this.blocklyPanel.cancelPendingDebounce();
       await this.performAutosave(this.blocklyPanel.saveState());
@@ -350,6 +374,8 @@ export class App {
     const cfg = getSceneConfig(sceneId);
     this.simEngine?.loadScene(cfg);
     this.sceneSelectorModal?.setCurrentScene(sceneId);
+    this.programsToolbar?.setWorldName(cfg.name);
+    this.programsToolbar?.setProgramName('');
     this.hudOverlay?.setSceneInfo(cfg, this.getEarnedStarsForScene(sceneId));
     await this.loadSceneWorkspace(sceneId);
     this.hudOverlay?.showToast(`🚀 Welcome to ${cfg.name}!`, 'info', 2200);
@@ -366,14 +392,15 @@ export class App {
         return;
       }
     } catch (err) {
-      console.warn('Could not load autosave:', err);
-      this.setSyncBadge('offline');
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Could not load autosave:', msg);
+      this.setSyncBadge('offline', msg);
     }
 
     this.blocklyPanel.loadState(cfg.starterWorkspace);
   }
 
-  private async performAutosave(workspaceJson: WorkspaceJson): Promise<void> {
+  private async performAutosave(workspaceJson: WorkspaceJson, showFeedback = false): Promise<void> {
     if (!this.session) return;
     this.setSyncBadge('saving');
     try {
@@ -382,20 +409,25 @@ export class App {
         this.currentSceneId,
         workspaceJson,
       );
-      this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'offline');
+      this.lastSyncError = '';
+      this.setSyncBadge(this.progressService.isCloudBacked ? 'saved' : 'local');
+      if (showFeedback) {
+        this.hudOverlay?.showToast('☁️ Synced with Supabase!', 'success', 2000);
+      }
     } catch (err) {
-      console.warn('Autosave failed:', err);
-      this.setSyncBadge('offline');
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastSyncError = msg;
+      console.warn('Autosave failed:', msg);
+      this.setSyncBadge('offline', msg);
+      if (showFeedback) {
+        this.hudOverlay?.showToast(`⚠️ Sync error: ${msg}`, 'warning', 5000);
+      }
     }
   }
 
-  private setSyncBadge(status: 'saved' | 'saving' | 'offline'): void {
-    if (!this.programsToolbar) return;
-    if (!this.progressService.isCloudBacked && status === 'saved') {
-      this.programsToolbar.setSyncStatus('offline');
-      return;
-    }
-    this.programsToolbar.setSyncStatus(status);
+  private setSyncBadge(status: SyncStatus, errorDetail?: string): void {
+    if (errorDetail) this.lastSyncError = errorDetail;
+    this.programsToolbar?.setSyncStatus(status, status === 'offline' ? this.lastSyncError : undefined);
   }
 
   private handleRunOrPause(): void {
@@ -412,13 +444,15 @@ export class App {
       return;
     }
 
-    // Immediate autosave on Run
     this.blocklyPanel.cancelPendingDebounce();
     void this.performAutosave(this.blocklyPanel.saveState());
 
     const compiled = this.blocklyPanel.compile();
     if (compiled.statements.length === 0) {
-      this.hudOverlay?.showToast('🧩 Drag some Movement blocks onto the workspace first!', 'warning');
+      const msg = compiled.hasEventHat
+        ? 'Snap blocks under "when green flag clicked" to run your robot!'
+        : 'Drag a "when green flag clicked" block and Motion blocks first!';
+      this.hudOverlay?.showToast(msg, 'warning');
       return;
     }
 
@@ -431,7 +465,10 @@ export class App {
 
     const compiled = this.blocklyPanel.compile();
     if (compiled.statements.length === 0) {
-      this.hudOverlay?.showToast('🧩 Drag some blocks first to step through them!', 'warning');
+      const msg = compiled.hasEventHat
+        ? 'Snap blocks under "when green flag clicked" to step through them!'
+        : 'Drag some blocks first to step through them!';
+      this.hudOverlay?.showToast(msg, 'warning');
       return;
     }
     this.simEngine.stepOnce(compiled.statements, compiled.blockCount);
@@ -459,7 +496,6 @@ export class App {
         completed: true,
       });
 
-      // Merge into local cache immediately
       const idx = this.progressRecords.findIndex(
         (r) => r.scene_id === savedRecord!.scene_id && r.mission_id === savedRecord!.mission_id,
       );

@@ -11,7 +11,7 @@ export interface BlocklyPanelCallbacks {
 
 /**
  * Manages the Google Blockly workspace with kid-friendly Zelos rendering,
- * JSON serialization (`Blockly.serialization.workspaces.save/load`),
+ * high-contrast Zoom & Trashcan controls, JSON serialization,
  * active block highlighting, and 2-second debounced auto-save events.
  */
 export class BlocklyPanel {
@@ -19,6 +19,7 @@ export class BlocklyPanel {
   private readonly workspace: Blockly.WorkspaceSvg;
   private readonly callbacks: BlocklyPanelCallbacks;
   private readonly resizeObserver: ResizeObserver;
+  private readonly zoomControlsEl: HTMLElement;
 
   private isProgrammaticallyLoading = false;
   private debounceTimer: number | null = null;
@@ -36,24 +37,45 @@ export class BlocklyPanel {
       grid: {
         spacing: 24,
         length: 3,
-        colour: '#E2E8F0',
+        colour: '#CBD5E1',
         snap: true,
       },
       zoom: {
-        controls: true,
+        controls: false, // Replaced by crisp high-contrast custom Zoom controls below
         wheel: true,
         startScale: 0.92,
         maxScale: 1.6,
         minScale: 0.5,
         scaleSpeed: 1.15,
       },
-      trashcan: true,
+      trashcan: false, // Scratch-style: drag blocks left to toolbox or press Delete/Backspace
       sounds: false,
       move: {
         scrollbars: true,
         drag: true,
         wheel: true,
       },
+    });
+
+    // Crisp, high-contrast floating Zoom & Center controls positioned clearly above the Trashcan
+    this.zoomControlsEl = document.createElement('div');
+    this.zoomControlsEl.className = 'blockly-custom-zoom';
+    this.zoomControlsEl.innerHTML = `
+      <button type="button" class="bzoom-btn btn-zoom-in" title="Zoom In" aria-label="Zoom In">＋</button>
+      <button type="button" class="bzoom-btn btn-zoom-reset" title="Reset Zoom &amp; Center" aria-label="Center Blocks">⌖</button>
+      <button type="button" class="bzoom-btn btn-zoom-out" title="Zoom Out" aria-label="Zoom Out">－</button>
+    `;
+    this.container.appendChild(this.zoomControlsEl);
+
+    this.zoomControlsEl.querySelector('.btn-zoom-in')?.addEventListener('click', () => {
+      this.workspace.zoomCenter(1);
+    });
+    this.zoomControlsEl.querySelector('.btn-zoom-out')?.addEventListener('click', () => {
+      this.workspace.zoomCenter(-1);
+    });
+    this.zoomControlsEl.querySelector('.btn-zoom-reset')?.addEventListener('click', () => {
+      this.workspace.setScale(0.92);
+      this.workspace.scrollCenter();
     });
 
     this.workspace.addChangeListener((event) => {
@@ -106,7 +128,7 @@ export class BlocklyPanel {
     this.callbacks.onBlockCountChange?.(0);
   }
 
-  compile(): { statements: StatementNode[]; blockCount: number } {
+  compile(): { statements: StatementNode[]; blockCount: number; hasEventHat: boolean } {
     return compileWorkspaceToProgram(this.workspace);
   }
 
@@ -132,6 +154,7 @@ export class BlocklyPanel {
   dispose(): void {
     this.cancelPendingDebounce();
     this.resizeObserver.disconnect();
+    this.zoomControlsEl.remove();
     this.workspace.dispose();
   }
 }

@@ -337,22 +337,33 @@ export class RobotModel {
     const avgV = (leftVelMetersPerSec + rightVelMetersPerSec) * 0.5;
     this.casterBall.rotation.x -= (avgV / 0.055) * dt;
 
-    // Update ultrasonic cone and hit marker
-    const clampedDist = Math.max(0.15, Math.min(3.2, frontDistanceMeters));
+    // Update ultrasonic cone and hit marker (vivid 3-tier proximity color feedback!)
+    const clampedDist = Math.max(0.15, Math.min(4.8, frontDistanceMeters));
     this.sensorConeMesh.scale.set(
-      Math.max(0.35, Math.min(1.15, clampedDist * 0.45)),
-      Math.max(0.35, Math.min(1.15, clampedDist * 0.45)),
+      Math.max(0.35, Math.min(1.4, clampedDist * 0.36)),
+      Math.max(0.35, Math.min(1.4, clampedDist * 0.36)),
       clampedDist,
     );
     this.sensorRayMesh.scale.set(1, 1, clampedDist);
 
-    const isClose = frontDistanceMeters < 0.85;
-    this.sensorConeMat.color.setHex(isClose ? 0xfb7185 : 0x22d3ee);
-    this.sensorConeMat.opacity = isClose ? 0.28 : 0.16;
+    const isDanger = frontDistanceMeters < 0.6;
+    const isCaution = !isDanger && frontDistanceMeters < 1.25;
+    if (isDanger) {
+      this.sensorConeMat.color.setHex(0xf43f5e);
+      this.sensorConeMat.opacity = 0.32 + Math.sin(this.pulsePhase * 3) * 0.08;
+    } else if (isCaution) {
+      this.sensorConeMat.color.setHex(0xf59e0b);
+      this.sensorConeMat.opacity = 0.24;
+    } else {
+      this.sensorConeMat.color.setHex(0x22d3ee);
+      this.sensorConeMat.opacity = 0.16;
+    }
 
-    if (frontDistanceMeters < 3.15) {
+    if (frontDistanceMeters < 4.95) {
       this.sensorHitDot.visible = true;
       this.sensorHitDot.position.set(0, 0, -clampedDist);
+      const dotScale = isDanger ? 1.55 : isCaution ? 1.25 : 1.0;
+      this.sensorHitDot.scale.setScalar(dotScale);
     } else {
       this.sensorHitDot.visible = false;
     }

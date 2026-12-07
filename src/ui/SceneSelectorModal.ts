@@ -1,4 +1,4 @@
-import { SCENE_LIST } from '../scenes';
+import { MISSION_SCENES, SCENE_LIST } from '../scenes';
 import type { SceneId, StudentProgressRecord } from '../services/progress/ProgressService';
 
 export interface SceneSelectorCallbacks {
@@ -16,6 +16,15 @@ function renderStarsHtml(earned: number, max = 3): string {
 }
 
 function getWorldIconSvg(sceneId: SceneId): string {
+  if (sceneId === 'sandbox_arena') {
+    return `<svg viewBox="0 0 80 60" width="76" height="56" aria-hidden="true">
+      <rect x="10" y="14" width="60" height="36" rx="8" fill="#FFFFFF" opacity="0.22" stroke="#FFFFFF" stroke-width="2"/>
+      <line x1="30" y1="14" x2="30" y2="50" stroke="#FFFFFF" stroke-width="1.5" opacity="0.5"/>
+      <line x1="50" y1="14" x2="50" y2="50" stroke="#FFFFFF" stroke-width="1.5" opacity="0.5"/>
+      <line x1="10" y1="32" x2="70" y2="32" stroke="#FFFFFF" stroke-width="1.5" opacity="0.5"/>
+      <polygon points="40,20 48,38 40,34 32,38" fill="#FDE047"/>
+    </svg>`;
+  }
   if (sceneId === 'mars_canyon') {
     return `<svg viewBox="0 0 80 60" width="76" height="56" aria-hidden="true">
       <circle cx="60" cy="16" r="10" fill="#FDE047" opacity="0.9"/>
@@ -42,7 +51,8 @@ function getWorldIconSvg(sceneId: SceneId): string {
 }
 
 /**
- * Vibrant Scene Selector Modal displaying all 3 worlds with earned 0–3 star counts.
+ * Vibrant Scene Selector Modal displaying Free Play Sandbox + the 3 Mission Worlds
+ * with earned 0–3 star counts.
  */
 export class SceneSelectorModal {
   readonly element: HTMLElement;
@@ -50,7 +60,7 @@ export class SceneSelectorModal {
   private readonly totalStarsEl: HTMLElement;
   private readonly callbacks: SceneSelectorCallbacks;
 
-  private currentSceneId: SceneId = 'mars_canyon';
+  private currentSceneId: SceneId = 'sandbox_arena';
   private progressMap = new Map<SceneId, StudentProgressRecord>();
 
   constructor(callbacks: SceneSelectorCallbacks) {
@@ -63,7 +73,7 @@ export class SceneSelectorModal {
         <div class="modal-header">
           <div>
             <h2 class="modal-title">🌍 Choose Your Robot World</h2>
-            <p class="modal-subtitle">Collect stars across all 3 missions to become a Master Robot Coder!</p>
+            <p class="modal-subtitle">Practice in the Free Play Sandbox or earn stars across all 3 Missions!</p>
           </div>
           <div class="modal-header-right">
             <div class="total-stars-pill">⭐ <span class="total-stars-count">0 / 9</span></div>
@@ -120,7 +130,9 @@ export class SceneSelectorModal {
     for (const world of SCENE_LIST) {
       const prog = this.progressMap.get(world.id);
       const stars = prog?.stars ?? 0;
-      totalStars += stars;
+      if (!world.isSandbox) {
+        totalStars += stars;
+      }
       const isCurrent = world.id === this.currentSceneId;
 
       const card = document.createElement('div');
@@ -129,22 +141,26 @@ export class SceneSelectorModal {
         <div class="scene-card-banner" style="background: ${world.cardGradient}">
           <span class="scene-difficulty" style="background:${world.badgeColor}">${world.difficulty}</span>
           <div class="scene-banner-art">${getWorldIconSvg(world.id)}</div>
-          <div class="scene-stars-row" aria-label="${stars} out of 3 stars">
-            ${renderStarsHtml(stars)}
-          </div>
+          ${
+            world.isSandbox
+              ? `<div class="scene-stars-row"><span class="sandbox-banner-tag">🧪 Free Explore</span></div>`
+              : `<div class="scene-stars-row" aria-label="${stars} out of 3 stars">${renderStarsHtml(stars)}</div>`
+          }
         </div>
         <div class="scene-card-body">
           <h3 class="scene-card-title">${world.name}</h3>
           <p class="scene-card-desc">${world.subtitle}</p>
           <div class="scene-card-meta">
             ${
-              prog?.completed
-                ? `<span class="meta-badge completed">✓ Best: ${prog.best_block_count} blocks</span>`
-                : `<span class="meta-badge">🎯 Target: ≤ ${world.mission.parBlockCount} blocks</span>`
+              world.isSandbox
+                ? `<span class="meta-badge completed">✨ Open Lab + Sensor Target</span>`
+                : prog?.completed
+                  ? `<span class="meta-badge completed">✓ Best: ${prog.best_block_count} blocks</span>`
+                  : `<span class="meta-badge">🎯 Target: ≤ ${world.mission.parBlockCount} blocks</span>`
             }
           </div>
           <button type="button" class="btn-world-launch ${isCurrent ? 'current' : ''}">
-            ${isCurrent ? '▶ Continue World' : '🚀 Play World'}
+            ${isCurrent ? '▶ Continue World' : world.isSandbox ? '🧪 Open Sandbox' : '🚀 Play Mission'}
           </button>
         </div>
       `;
@@ -158,6 +174,6 @@ export class SceneSelectorModal {
       this.cardsContainer.appendChild(card);
     }
 
-    this.totalStarsEl.textContent = `${totalStars} / ${SCENE_LIST.length * 3}`;
+    this.totalStarsEl.textContent = `${totalStars} / ${MISSION_SCENES.length * 3}`;
   }
 }

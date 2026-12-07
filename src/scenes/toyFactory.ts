@@ -98,42 +98,48 @@ export const toyFactoryScene: WorldSceneConfig = {
       languageVersion: 0,
       blocks: [
         {
-          type: 'robot_drive',
-          id: 'starter_tf_drive1',
+          type: 'event_when_run',
+          id: 'starter_tf_flag',
           x: 36,
           y: 36,
-          fields: { DIR: 'forward' },
-          inputs: {
-            DIST: {
-              shadow: {
-                type: 'math_number',
-                fields: { NUM: 600 },
-              },
-            },
-          },
           next: {
             block: {
-              type: 'robot_turn',
-              id: 'starter_tf_turn1',
-              fields: { DIR: 'right' },
+              type: 'robot_drive',
+              id: 'starter_tf_drive1',
+              fields: { DIR: 'forward' },
               inputs: {
-                ANGLE: {
+                DIST: {
                   shadow: {
                     type: 'math_number',
-                    fields: { NUM: 90 },
+                    fields: { NUM: 600 },
                   },
                 },
               },
               next: {
                 block: {
-                  type: 'robot_drive',
-                  id: 'starter_tf_drive2',
-                  fields: { DIR: 'forward' },
+                  type: 'robot_turn',
+                  id: 'starter_tf_turn1',
+                  fields: { DIR: 'right' },
                   inputs: {
-                    DIST: {
+                    ANGLE: {
                       shadow: {
                         type: 'math_number',
-                        fields: { NUM: 500 },
+                        fields: { NUM: 90 },
+                      },
+                    },
+                  },
+                  next: {
+                    block: {
+                      type: 'robot_drive',
+                      id: 'starter_tf_drive2',
+                      fields: { DIR: 'forward' },
+                      inputs: {
+                        DIST: {
+                          shadow: {
+                            type: 'math_number',
+                            fields: { NUM: 500 },
+                          },
+                        },
                       },
                     },
                   },

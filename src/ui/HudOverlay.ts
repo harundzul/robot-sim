@@ -13,44 +13,42 @@ export interface HudOverlayCallbacks {
   onCameraChange: (mode: CameraMode) => void;
   onToggleSensor: () => boolean;
   onToggleMute: () => boolean;
-  onOpenWorldSelector: () => void;
   onToggleCodePanel: () => void;
-  onLogout: () => void;
 }
 
+const GREEN_FLAG_BTN_ICON = `
+  <svg class="flag-svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+    <rect x="4" y="3" width="2.6" height="18" rx="1.3" fill="#FFFFFF"/>
+    <path d="M6.6 4.2 C10.2 2.5, 14.2 6.2, 20 4.4 L20 13.6 C14.2 15.4, 10.2 11.7, 6.6 13.4 Z" fill="#86EFAC" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round"/>
+  </svg>
+`;
+
 /**
- * Clean, rounded, kid-friendly Gamification HUD overlaid on the 3D canvas:
- * - Mission Objective card with earned stars, collectibles count, and hint popover
- * - Student display name + Logout button + World Switcher
- * - Camera view switcher (Follow, Free Orbit, Top-Down Map), Sensor & Sound toggles
- * - Toggleable Live Telemetry pill (Position X/Y, Heading, Front Sensor cm)
- * - Chunky Run / Pause, Step, Reset Robot buttons + Speed Slider (1x, 2x, 3x)
+ * Uncluttered 3D Viewport HUD:
+ * - Top-left: Compact Code Panel toggle + sleek Mission Goal strip (no Tips popover!)
+ * - Top-right: ONE unified View & Tools control box
+ * - Bottom-center: Clean Play Dock (live Telemetry & Front Sensor meter + Green Flag Run, Step, Reset, 1x/2x/3x)
  */
 export class HudOverlay {
   readonly element: HTMLElement;
 
-  private readonly worldNameEl: HTMLElement;
-  private readonly missionObjEl: HTMLElement;
+  private readonly missionStripEl: HTMLElement;
   private readonly missionStarsEl: HTMLElement;
   private readonly collectibleCountEl: HTMLElement;
-  private readonly hintPopoverEl: HTMLElement;
-  private readonly studentNameEl: HTMLElement;
-  private readonly devTagEl: HTMLElement;
+  private readonly missionObjEl: HTMLElement;
 
-  private readonly telemetryPillEl: HTMLElement;
+  private readonly telemetryBarEl: HTMLElement;
   private readonly telePosEl: HTMLElement;
   private readonly teleHeadingEl: HTMLElement;
   private readonly teleSensorEl: HTMLElement;
+  private readonly teleSensorBarFillEl: HTMLElement;
   private readonly teleBoostEl: HTMLElement;
 
   private readonly runBtn: HTMLButtonElement;
-  private readonly stepBtn: HTMLButtonElement;
   private readonly sensorBtn: HTMLButtonElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly teleToggleBtn: HTMLButtonElement;
   private readonly codeToggleBtn: HTMLButtonElement;
-  private readonly speedRange: HTMLInputElement;
-  private readonly speedLabelEl: HTMLElement;
   private readonly toastEl: HTMLElement;
 
   private toastTimer: number | null = null;
@@ -62,155 +60,147 @@ export class HudOverlay {
     this.element.className = 'hud-overlay';
 
     this.element.innerHTML = `
-      <!-- Top HUD Row -->
+      <!-- Clean Top Row: Code Toggle on Left, Unified View/Tools + Star Collection stacked on Right -->
       <div class="hud-top-row">
         <div class="hud-top-left">
-          <button type="button" class="hud-pill-btn btn-toggle-code" title="Collapse or expand Blockly code panel">
+          <button type="button" class="hud-pill-btn btn-toggle-code" title="Collapse or expand code area">
             ◀ Code
           </button>
+        </div>
 
-          <div class="mission-card">
-            <div class="mission-card-top">
-              <span class="mission-world-name">Mars Explorer Canyon</span>
-              <span class="mission-stars" aria-label="Earned stars">☆☆☆</span>
-              <span class="mission-collectibles">⭐ 0/3</span>
-              <button type="button" class="btn-hint-toggle" title="Show mission hint">💡 Hint</button>
+        <div class="hud-top-right-stack">
+          <!-- ONE Unified View & Tools Control Box -->
+          <div class="hud-unified-controls" role="toolbar" aria-label="View and Simulator Settings">
+            <div class="unified-group">
+              <span class="unified-label">VIEW</span>
+              <div class="unified-seg" role="group" aria-label="Camera View">
+                <button type="button" class="uc-btn cam-btn active" data-mode="follow" title="Follow Robot">🎥 Follow</button>
+                <button type="button" class="uc-btn cam-btn" data-mode="orbit" title="Free Orbit (drag mouse to rotate)">🧭 Orbit</button>
+                <button type="button" class="uc-btn cam-btn" data-mode="top" title="Top-Down Map">🗺️ Top</button>
+              </div>
             </div>
-            <div class="mission-objective-text">Collect crystals and reach the goal!</div>
-            <div class="mission-hint-popover hidden"></div>
+
+            <div class="unified-sep"></div>
+
+            <div class="unified-group">
+              <span class="unified-label">TOOLS</span>
+              <div class="unified-seg">
+                <button type="button" class="uc-btn active btn-sensor-toggle" title="Show/hide front ultrasonic sensor cone">
+                  📡 Sensor
+                </button>
+                <button type="button" class="uc-btn active btn-tele-toggle" title="Show/hide live robot data">
+                  📊 Data
+                </button>
+                <button type="button" class="uc-btn btn-mute-toggle" title="Mute or unmute sound effects">
+                  ${initialMuted ? '🔇 Sound' : '🔊 Sound'}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Star Collection & Mission Strip sitting neatly right underneath View & Tools -->
+          <div class="mission-strip hidden">
+            <span class="mission-stars" aria-label="Earned stars">☆☆☆</span>
+            <span class="mission-collectibles">⭐ 0/3</span>
+            <span class="mission-objective-text"></span>
           </div>
         </div>
-
-        <div class="hud-top-right">
-          <button type="button" class="hud-pill-btn btn-worlds">🌍 Worlds</button>
-
-          <div class="student-pill">
-            <span class="student-avatar">🤖</span>
-            <span class="student-name">Explorer</span>
-            <span class="dev-badge hidden">DEV</span>
-            <button type="button" class="btn-logout" title="Log out">Logout</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Right Floating View Controls -->
-      <div class="hud-view-controls">
-        <div class="camera-switcher" role="group" aria-label="Camera View">
-          <button type="button" class="cam-btn active" data-mode="follow" title="Follow Robot">🎥 Follow</button>
-          <button type="button" class="cam-btn" data-mode="orbit" title="Free Orbit (drag to rotate)">🧭 Orbit</button>
-          <button type="button" class="cam-btn" data-mode="top" title="Top-Down Map">🗺️ Top</button>
-        </div>
-
-        <div class="utility-toggles">
-          <button type="button" class="util-btn active btn-sensor-toggle" title="Toggle ultrasonic sensor cone">
-            📡 Sensor
-          </button>
-          <button type="button" class="util-btn active btn-tele-toggle" title="Show/hide live telemetry">
-            📊 Data
-          </button>
-          <button type="button" class="util-btn btn-mute-toggle" title="Mute or unmute sound effects">
-            ${initialMuted ? '🔇' : '🔊'}
-          </button>
-        </div>
-      </div>
-
-      <!-- Toggleable Live Telemetry Pill -->
-      <div class="telemetry-pill">
-        <div class="tele-item">
-          <span class="tele-label">POS (cm)</span>
-          <span class="tele-val tele-pos">0, 0</span>
-        </div>
-        <div class="tele-divider"></div>
-        <div class="tele-item">
-          <span class="tele-label">HEADING</span>
-          <span class="tele-val tele-heading">0°</span>
-        </div>
-        <div class="tele-divider"></div>
-        <div class="tele-item">
-          <span class="tele-label">FRONT SENSOR</span>
-          <span class="tele-val tele-sensor">500 cm</span>
-        </div>
-        <span class="tele-boost-tag hidden">⚡ BOOST!</span>
       </div>
 
       <!-- Friendly Event Toast -->
       <div class="hud-toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- Bottom Action Control Deck -->
-      <div class="hud-bottom-deck">
-        <button type="button" class="btn-chunky btn-run">
-          <span class="btn-icon">▶</span>
-          <span class="btn-text">Run</span>
-        </button>
+      <!-- Clean Bottom Play Dock (Telemetry + Scratch Green Flag Run Controls) -->
+      <div class="hud-bottom-dock">
+        <div class="telemetry-bar">
+          <div class="tele-item">
+            <span class="tele-label">POSITION</span>
+            <span class="tele-val tele-pos">0, 0 cm</span>
+          </div>
+          <div class="tele-divider"></div>
+          <div class="tele-item">
+            <span class="tele-label">HEADING</span>
+            <span class="tele-val tele-heading">0°</span>
+          </div>
+          <div class="tele-divider"></div>
+          <div class="tele-item tele-sensor-item">
+            <div class="tele-sensor-head">
+              <span class="tele-label">📡 FRONT SENSOR</span>
+              <span class="tele-val tele-sensor">500 cm</span>
+            </div>
+            <div class="tele-sensor-meter">
+              <div class="tele-sensor-fill" style="width: 100%"></div>
+            </div>
+          </div>
+          <span class="tele-boost-tag hidden">⚡ BOOST!</span>
+        </div>
 
-        <button type="button" class="btn-chunky btn-step" title="Run one block at a time">
-          <span class="btn-icon">⏭</span>
-          <span class="btn-text">Step</span>
-        </button>
+        <div class="play-deck">
+          <div class="play-primary-group">
+            <button type="button" class="btn-chunky btn-run" title="Click Green Flag to run your program!">
+              <span class="btn-icon">${GREEN_FLAG_BTN_ICON}</span>
+              <span class="btn-text">Run</span>
+            </button>
 
-        <button type="button" class="btn-chunky btn-reset" title="Reset robot to starting pad">
-          <span class="btn-icon">↺</span>
-          <span class="btn-text">Reset</span>
-        </button>
+            <button type="button" class="btn-chunky btn-step" title="Run one block at a time">
+              <span class="btn-icon">⏭</span>
+              <span class="btn-text">Step</span>
+            </button>
 
-        <div class="speed-control">
-          <span class="speed-title">⚡ Speed</span>
-          <input
-            type="range"
-            class="speed-slider"
-            min="1"
-            max="3"
-            step="1"
-            value="1"
-            aria-label="Simulation speed"
-          />
-          <span class="speed-badge">1x</span>
+            <button type="button" class="btn-chunky btn-reset" title="Reset robot to starting pad">
+              <span class="btn-icon">↺</span>
+              <span class="btn-text">Reset</span>
+            </button>
+          </div>
+
+          <div class="play-deck-divider"></div>
+
+          <div class="speed-group" role="group" aria-label="Simulation Speed">
+            <span class="speed-title">⚡ Speed</span>
+            <div class="speed-pills">
+              <button type="button" class="speed-pill-btn active" data-speed="1">1x</button>
+              <button type="button" class="speed-pill-btn" data-speed="2">2x</button>
+              <button type="button" class="speed-pill-btn" data-speed="3">3x</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
 
-    this.worldNameEl = this.element.querySelector('.mission-world-name') as HTMLElement;
-    this.missionObjEl = this.element.querySelector('.mission-objective-text') as HTMLElement;
+    this.missionStripEl = this.element.querySelector('.mission-strip') as HTMLElement;
     this.missionStarsEl = this.element.querySelector('.mission-stars') as HTMLElement;
     this.collectibleCountEl = this.element.querySelector('.mission-collectibles') as HTMLElement;
-    this.hintPopoverEl = this.element.querySelector('.mission-hint-popover') as HTMLElement;
-    this.studentNameEl = this.element.querySelector('.student-name') as HTMLElement;
-    this.devTagEl = this.element.querySelector('.dev-badge') as HTMLElement;
+    this.missionObjEl = this.element.querySelector('.mission-objective-text') as HTMLElement;
 
-    this.telemetryPillEl = this.element.querySelector('.telemetry-pill') as HTMLElement;
+    this.telemetryBarEl = this.element.querySelector('.telemetry-bar') as HTMLElement;
     this.telePosEl = this.element.querySelector('.tele-pos') as HTMLElement;
     this.teleHeadingEl = this.element.querySelector('.tele-heading') as HTMLElement;
     this.teleSensorEl = this.element.querySelector('.tele-sensor') as HTMLElement;
+    this.teleSensorBarFillEl = this.element.querySelector('.tele-sensor-fill') as HTMLElement;
     this.teleBoostEl = this.element.querySelector('.tele-boost-tag') as HTMLElement;
 
     this.runBtn = this.element.querySelector('.btn-run') as HTMLButtonElement;
-    this.stepBtn = this.element.querySelector('.btn-step') as HTMLButtonElement;
     this.sensorBtn = this.element.querySelector('.btn-sensor-toggle') as HTMLButtonElement;
     this.muteBtn = this.element.querySelector('.btn-mute-toggle') as HTMLButtonElement;
     this.teleToggleBtn = this.element.querySelector('.btn-tele-toggle') as HTMLButtonElement;
     this.codeToggleBtn = this.element.querySelector('.btn-toggle-code') as HTMLButtonElement;
-    this.speedRange = this.element.querySelector('.speed-slider') as HTMLInputElement;
-    this.speedLabelEl = this.element.querySelector('.speed-badge') as HTMLElement;
     this.toastEl = this.element.querySelector('.hud-toast') as HTMLElement;
 
     // Bind events
     this.runBtn.addEventListener('click', () => callbacks.onRunOrPause());
-    this.stepBtn.addEventListener('click', () => callbacks.onStep());
+    this.element.querySelector('.btn-step')?.addEventListener('click', () => callbacks.onStep());
     this.element.querySelector('.btn-reset')?.addEventListener('click', () => callbacks.onReset());
-    this.element
-      .querySelector('.btn-worlds')
-      ?.addEventListener('click', () => callbacks.onOpenWorldSelector());
-    this.element.querySelector('.btn-logout')?.addEventListener('click', () => callbacks.onLogout());
     this.codeToggleBtn.addEventListener('click', () => callbacks.onToggleCodePanel());
 
-    this.element.querySelector('.btn-hint-toggle')?.addEventListener('click', () => {
-      this.hintPopoverEl.classList.toggle('hidden');
-    });
-
-    this.speedRange.addEventListener('input', () => {
-      const spd = Number(this.speedRange.value);
-      this.speedLabelEl.textContent = `${spd}x`;
-      callbacks.onSpeedChange(spd);
+    // Segmented 1x / 2x / 3x speed selector
+    const speedBtns = this.element.querySelectorAll('.speed-pill-btn');
+    speedBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const spd = Number((btn as HTMLElement).dataset.speed || 1);
+        speedBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        callbacks.onSpeedChange(spd);
+      });
     });
 
     const camBtns = this.element.querySelectorAll('.cam-btn');
@@ -230,28 +220,28 @@ export class HudOverlay {
 
     this.teleToggleBtn.addEventListener('click', () => {
       this.telemetryVisible = !this.telemetryVisible;
-      this.telemetryPillEl.classList.toggle('hidden', !this.telemetryVisible);
+      this.telemetryBarEl.classList.toggle('hidden', !this.telemetryVisible);
       this.teleToggleBtn.classList.toggle('active', this.telemetryVisible);
     });
 
     this.muteBtn.addEventListener('click', () => {
       const muted = callbacks.onToggleMute();
-      this.muteBtn.textContent = muted ? '🔇' : '🔊';
+      this.muteBtn.textContent = muted ? '🔇 Sound' : '🔊 Sound';
+      this.muteBtn.classList.toggle('active', !muted);
     });
-  }
-
-  setStudentInfo(displayName: string, isDevBypass = false): void {
-    this.studentNameEl.textContent = displayName;
-    this.devTagEl.classList.toggle('hidden', !isDevBypass);
+    this.muteBtn.classList.toggle('active', !initialMuted);
   }
 
   setSceneInfo(scene: WorldSceneConfig, earnedStars: number): void {
-    this.worldNameEl.textContent = scene.name;
-    this.missionObjEl.textContent = scene.mission.objective;
-    this.hintPopoverEl.textContent = `💡 Tip: ${scene.mission.hint}`;
-    this.hintPopoverEl.classList.add('hidden');
-    this.setEarnedStars(earnedStars);
-    this.collectibleCountEl.textContent = `⭐ 0/${scene.collectibles.length}`;
+    const isSandbox = Boolean(scene.isSandbox);
+    // Keep Free Play Sandbox 3D canvas super clean — only show compact Mission Strip on Mission Worlds!
+    this.missionStripEl.classList.toggle('hidden', isSandbox);
+
+    if (!isSandbox) {
+      this.setEarnedStars(earnedStars);
+      this.collectibleCountEl.textContent = `⭐ 0/${scene.collectibles.length}`;
+      this.missionObjEl.textContent = scene.mission.title;
+    }
   }
 
   setEarnedStars(stars: number): void {
@@ -277,7 +267,7 @@ export class HudOverlay {
       textEl.textContent = 'Resume';
     } else {
       this.runBtn.classList.remove('is-pause');
-      iconEl.textContent = '▶';
+      iconEl.innerHTML = GREEN_FLAG_BTN_ICON;
       textEl.textContent = 'Run';
     }
   }
@@ -287,16 +277,29 @@ export class HudOverlay {
   }
 
   setCodePanelCollapsed(collapsed: boolean): void {
-    this.codeToggleBtn.textContent = collapsed ? '▶ Show Code' : '◀ Code';
+    this.codeToggleBtn.textContent = collapsed ? '▶ Code' : '◀ Code';
   }
 
   updateTelemetry(t: RobotTelemetry): void {
-    this.telePosEl.textContent = `${t.xCm}, ${t.yCm}`;
+    this.telePosEl.textContent = `${t.xCm}, ${t.yCm} cm`;
     this.teleHeadingEl.textContent = `${t.headingDeg}°`;
     this.teleSensorEl.textContent = `${t.frontDistanceCm} cm`;
-    this.teleSensorEl.classList.toggle('danger', t.frontDistanceCm < 80);
+
+    const isDanger = t.frontDistanceCm < 60;
+    const isCaution = !isDanger && t.frontDistanceCm < 125;
+    this.teleSensorEl.classList.toggle('danger', isDanger);
+    this.teleSensorEl.classList.toggle('caution', isCaution);
+
+    const pct = Math.max(4, Math.min(100, (t.frontDistanceCm / 500) * 100));
+    this.teleSensorBarFillEl.style.width = `${pct}%`;
+    this.teleSensorBarFillEl.className = `tele-sensor-fill ${
+      isDanger ? 'danger' : isCaution ? 'caution' : 'clear'
+    }`;
+
     this.teleBoostEl.classList.toggle('hidden', !t.speedBoostActive);
-    this.collectibleCountEl.textContent = `⭐ ${t.starsCollected}/${t.totalStars}`;
+    if (t.totalStars > 0) {
+      this.collectibleCountEl.textContent = `⭐ ${t.starsCollected}/${t.totalStars}`;
+    }
   }
 
   showToast(message: string, variant: 'info' | 'success' | 'warning' = 'info', durationMs = 2800): void {

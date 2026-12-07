@@ -38,7 +38,7 @@ export interface StaticObstacleDef {
   width: number; // X span (meters)
   depth: number; // Z span (meters)
   height: number; // Y height (meters)
-  kind?: 'rock' | 'crate' | 'wall' | 'pylon' | 'conveyor' | 'mesa';
+  kind?: 'rock' | 'crate' | 'wall' | 'pylon' | 'conveyor' | 'mesa' | 'sensor_target';
   color?: number;
 }
 
@@ -117,9 +117,10 @@ export interface WorldSceneConfig {
   id: SceneId;
   name: string;
   subtitle: string;
-  difficulty: 'Explorer' | 'Builder' | 'Pro Coder';
+  difficulty: 'Sandbox' | 'Explorer' | 'Builder' | 'Pro Coder';
   badgeColor: string;
   cardGradient: string;
+  isSandbox?: boolean;
   arenaHalfSize: number; // meters from center to wall
   startPose: RobotPose;
   mission: MissionDefinition;
@@ -129,7 +130,7 @@ export interface WorldSceneConfig {
   gates: GateDef[];
   boostPads: BoostPadDef[];
   collectibles: CollectibleDef[];
-  goal: GoalZoneDef;
+  goal: GoalZoneDef | null;
   starterWorkspace: WorkspaceJson;
   /** Decorative camera intro start position and lookAt */
   introCameraFrom: [number, number, number];

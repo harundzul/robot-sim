@@ -2,15 +2,38 @@ import type { PhysicsEngine, StepPhysicsResult } from './PhysicsEngine';
 
 export type NumberExpr =
   | { kind: 'literal'; value: number }
-  | { kind: 'sensor_distance' };
+  | { kind: 'sensor_distance' }
+  | { kind: 'sensor_stars' }
+  | {
+      kind: 'math';
+      op: 'ADD' | 'SUB' | 'MUL' | 'DIV';
+      left: NumberExpr;
+      right: NumberExpr;
+    }
+  | {
+      kind: 'random';
+      min: NumberExpr;
+      max: NumberExpr;
+    };
 
 export type BooleanExpr =
   | { kind: 'obstacle_closer'; thresholdCm: NumberExpr }
+  | { kind: 'path_clear'; thresholdCm: NumberExpr }
   | {
       kind: 'compare';
-      op: 'LT' | 'LTE' | 'GT' | 'GTE' | 'EQ';
+      op: 'LT' | 'LTE' | 'GT' | 'GTE' | 'EQ' | 'NEQ';
       left: NumberExpr;
       right: NumberExpr;
+    }
+  | {
+      kind: 'logic';
+      op: 'AND' | 'OR';
+      left: BooleanExpr;
+      right: BooleanExpr;
+    }
+  | {
+      kind: 'not';
+      operand: BooleanExpr;
     }
   | { kind: 'literal'; value: boolean };
 
@@ -44,6 +67,11 @@ export type StatementNode =
       durationSec: NumberExpr;
     }
   | {
+      type: 'wait_until';
+      blockId: string;
+      condition: BooleanExpr;
+    }
+  | {
       type: 'set_led';
       blockId: string;
       color: string;
@@ -59,6 +87,18 @@ export type StatementNode =
       body: StatementNode[];
     }
   | {
+      type: 'while';
+      blockId: string;
+      mode: 'while' | 'until';
+      condition: BooleanExpr;
+      body: StatementNode[];
+    }
+  | {
+      type: 'forever';
+      blockId: string;
+      body: StatementNode[];
+    }
+  | {
       type: 'if_else';
       blockId: string;
       condition: BooleanExpr;
@@ -71,15 +111,20 @@ interface ExecutionFrame {
   index: number;
   repeatRemaining?: number;
   repeatBody?: StatementNode[];
+  whileMode?: 'while' | 'until';
+  whileCondition?: BooleanExpr;
+  whileBody?: StatementNode[];
+  whileBlockId?: string;
 }
 
 interface ActiveAction {
   blockId: string;
-  kind: 'drive' | 'turn' | 'wheel_speeds' | 'wait' | 'instant';
+  kind: 'drive' | 'turn' | 'wheel_speeds' | 'wait' | 'wait_until' | 'instant';
   targetValue: number; // meters for drive, radians for turn, seconds for wheel_speeds/wait
   progressValue: number;
   leftVel: number;
   rightVel: number;
+  waitUntilCond?: BooleanExpr;
 }
 
 export interface RunnerHooks {
@@ -93,8 +138,8 @@ const TURN_WHEEL_SPEED = 0.72; // m/s -> ~187 deg/s
 
 /**
  * Deterministic step-by-step interpreter for compiled Blockly AST programs.
- * Supports nested repeats, live ultrasonic sensor conditionals, active block highlighting,
- * and Pause / Single-Step execution.
+ * Supports Repeat, While / Repeat-Until, Wait-Until, live ultrasonic sensor conditionals,
+ * math/logic Operators, active block highlighting, and Pause / Single-Step execution.
  */
 export class ProgramRunner {
   private stack: ExecutionFrame[] = [];
@@ -174,7 +219,6 @@ export class ProgramRunner {
 
   /**
    * Advance progress of the currently executing action using the result of the physics tick.
-   * Returns true if single-step mode just completed one block and wants to pause.
    */
   commitTick(dt: number, stepResult: StepPhysicsResult): { finished: boolean; stepPaused: boolean } {
     if (!this.activeAction) {
@@ -206,6 +250,15 @@ export class ProgramRunner {
           actionDone = true;
         }
         break;
+      case 'wait_until':
+        this.activeAction.progressValue += dt;
+        if (
+          this.activeAction.waitUntilCond &&
+          this.evalBoolean(this.activeAction.waitUntilCond)
+        ) {
+          actionDone = true;
+        }
+        break;
     }
 
     if (actionDone) {
@@ -214,7 +267,6 @@ export class ProgramRunner {
 
       if (this.stepPauseAfterCurrent) {
         this.stepPauseAfterCurrent = false;
-        // Peek if there are no more statements
         if (!this.hasRemainingStatements()) {
           this.finished = true;
           this.setHighlight(null);
@@ -234,15 +286,20 @@ export class ProgramRunner {
       if (frame.repeatRemaining && frame.repeatRemaining > 0 && frame.repeatBody?.length) {
         return true;
       }
+      if (frame.whileCondition && frame.whileBody?.length) {
+        const cond = this.evalBoolean(frame.whileCondition);
+        const shouldContinue = frame.whileMode === 'until' ? !cond : cond;
+        if (shouldContinue) return true;
+      }
     }
     return false;
   }
 
   private advanceToNextAction(): ActiveAction | null {
-    // Safety guard against runaway empty loops
+    // Safety yield guard so an empty or zero-time while loop never freezes the browser!
     let safetyCounter = 0;
 
-    while (this.stack.length > 0 && safetyCounter < 500) {
+    while (this.stack.length > 0 && safetyCounter < 120) {
       safetyCounter++;
       const top = this.stack[this.stack.length - 1];
 
@@ -253,6 +310,17 @@ export class ProgramRunner {
           top.index = 0;
           continue;
         }
+
+        if (top.whileCondition && top.whileBody) {
+          const cond = this.evalBoolean(top.whileCondition);
+          const shouldContinue = top.whileMode === 'until' ? !cond : cond;
+          if (shouldContinue) {
+            top.statements = top.whileBody;
+            top.index = 0;
+            continue;
+          }
+        }
+
         this.stack.pop();
         continue;
       }
@@ -262,7 +330,7 @@ export class ProgramRunner {
 
       switch (stmt.type) {
         case 'repeat': {
-          const times = Math.max(0, Math.min(100, Math.floor(this.evalNumber(stmt.times))));
+          const times = Math.max(0, Math.min(200, Math.floor(this.evalNumber(stmt.times))));
           if (times > 0 && stmt.body.length > 0) {
             this.stack.push({
               statements: stmt.body,
@@ -271,6 +339,55 @@ export class ProgramRunner {
               repeatBody: stmt.body,
             });
           }
+          continue;
+        }
+
+        case 'while': {
+          const cond = this.evalBoolean(stmt.condition);
+          const shouldRun = stmt.mode === 'until' ? !cond : cond;
+          if (shouldRun) {
+            if (stmt.body.length === 0) {
+              // Empty while body yields one tiny tick instead of spinning forever
+              return {
+                blockId: stmt.blockId,
+                kind: 'wait',
+                targetValue: 0.05,
+                progressValue: 0,
+                leftVel: 0,
+                rightVel: 0,
+              };
+            }
+            this.stack.push({
+              statements: stmt.body,
+              index: 0,
+              whileMode: stmt.mode,
+              whileCondition: stmt.condition,
+              whileBody: stmt.body,
+              whileBlockId: stmt.blockId,
+            });
+          }
+          continue;
+        }
+
+        case 'forever': {
+          if (stmt.body.length === 0) {
+            return {
+              blockId: stmt.blockId,
+              kind: 'wait',
+              targetValue: 0.05,
+              progressValue: 0,
+              leftVel: 0,
+              rightVel: 0,
+            };
+          }
+          this.stack.push({
+            statements: stmt.body,
+            index: 0,
+            whileMode: 'while',
+            whileCondition: { kind: 'literal', value: true },
+            whileBody: stmt.body,
+            whileBlockId: stmt.blockId,
+          });
           continue;
         }
 
@@ -330,6 +447,21 @@ export class ProgramRunner {
           };
         }
 
+        case 'wait_until': {
+          if (this.evalBoolean(stmt.condition)) {
+            continue;
+          }
+          return {
+            blockId: stmt.blockId,
+            kind: 'wait_until',
+            targetValue: 0,
+            progressValue: 0,
+            leftVel: 0,
+            rightVel: 0,
+            waitUntilCond: stmt.condition,
+          };
+        }
+
         case 'drive': {
           const rawCm = this.evalNumber(stmt.distanceCm);
           const distMeters = Math.abs(rawCm) / 100;
@@ -381,42 +513,100 @@ export class ProgramRunner {
       }
     }
 
+    // If safety guard tripped while still inside a loop, yield 1 tick cleanly
+    if (this.stack.length > 0) {
+      const top = this.stack[this.stack.length - 1];
+      return {
+        blockId: top.whileBlockId ?? '',
+        kind: 'wait',
+        targetValue: 0.02,
+        progressValue: 0,
+        leftVel: 0,
+        rightVel: 0,
+      };
+    }
+
     return null;
   }
 
   private evalNumber(expr: NumberExpr): number {
-    if (expr.kind === 'sensor_distance') {
-      return this.physics.getFrontDistanceCm();
+    switch (expr.kind) {
+      case 'sensor_distance':
+        return this.physics.getFrontDistanceCm();
+      case 'sensor_stars':
+        return this.physics.getStarsCollected();
+      case 'math': {
+        const a = this.evalNumber(expr.left);
+        const b = this.evalNumber(expr.right);
+        switch (expr.op) {
+          case 'ADD':
+            return a + b;
+          case 'SUB':
+            return a - b;
+          case 'MUL':
+            return a * b;
+          case 'DIV':
+            return Math.abs(b) < 1e-6 ? 0 : a / b;
+        }
+        return 0;
+      }
+      case 'random': {
+        const min = Math.ceil(this.evalNumber(expr.min));
+        const max = Math.floor(this.evalNumber(expr.max));
+        const lo = Math.min(min, max);
+        const hi = Math.max(min, max);
+        return Math.floor(Math.random() * (hi - lo + 1)) + lo;
+      }
+      case 'literal':
+      default:
+        return Number.isFinite(expr.value) ? expr.value : 0;
     }
-    return Number.isFinite(expr.value) ? expr.value : 0;
   }
 
   private evalBoolean(expr: BooleanExpr): boolean {
-    if (expr.kind === 'literal') return expr.value;
-    if (expr.kind === 'obstacle_closer') {
-      const threshold = this.evalNumber(expr.thresholdCm);
-      return this.physics.getFrontDistanceCm() < threshold;
-    }
-    const left = this.evalNumber(expr.left);
-    const right = this.evalNumber(expr.right);
-    switch (expr.op) {
-      case 'LT':
-        return left < right;
-      case 'LTE':
-        return left <= right;
-      case 'GT':
-        return left > right;
-      case 'GTE':
-        return left >= right;
-      case 'EQ':
-        return Math.abs(left - right) < 0.5;
+    switch (expr.kind) {
+      case 'literal':
+        return expr.value;
+      case 'obstacle_closer': {
+        const threshold = this.evalNumber(expr.thresholdCm);
+        return this.physics.getFrontDistanceCm() < threshold;
+      }
+      case 'path_clear': {
+        const threshold = this.evalNumber(expr.thresholdCm);
+        return this.physics.getFrontDistanceCm() > threshold;
+      }
+      case 'not':
+        return !this.evalBoolean(expr.operand);
+      case 'logic':
+        return expr.op === 'AND'
+          ? this.evalBoolean(expr.left) && this.evalBoolean(expr.right)
+          : this.evalBoolean(expr.left) || this.evalBoolean(expr.right);
+      case 'compare': {
+        const left = this.evalNumber(expr.left);
+        const right = this.evalNumber(expr.right);
+        switch (expr.op) {
+          case 'LT':
+            return left < right;
+          case 'LTE':
+            return left <= right;
+          case 'GT':
+            return left > right;
+          case 'GTE':
+            return left >= right;
+          case 'EQ':
+            return Math.abs(left - right) < 0.5;
+          case 'NEQ':
+            return Math.abs(left - right) >= 0.5;
+        }
+      }
     }
   }
 
   private setHighlight(blockId: string | null): void {
-    if (this.currentHighlightedBlockId !== blockId) {
-      this.currentHighlightedBlockId = blockId;
-      this.hooks.onActiveBlockChange(blockId);
+    const cleanId = blockId || null;
+    if (this.currentHighlightedBlockId !== cleanId) {
+      this.currentHighlightedBlockId = cleanId;
+      this.hooks.onActiveBlockChange(cleanId);
     }
   }
 }

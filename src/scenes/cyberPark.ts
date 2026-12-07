@@ -99,68 +99,60 @@ export const cyberParkScene: WorldSceneConfig = {
       languageVersion: 0,
       blocks: [
         {
-          type: 'fun_set_led',
-          id: 'starter_cp_led',
+          type: 'event_when_run',
+          id: 'starter_cp_flag',
           x: 36,
           y: 36,
-          fields: { COLOR: '#ec4899' },
           next: {
             block: {
-              type: 'robot_drive',
-              id: 'starter_cp_drive1',
-              fields: { DIR: 'forward' },
-              inputs: {
-                DIST: {
-                  shadow: {
-                    type: 'math_number',
-                    fields: { NUM: 400 },
-                  },
-                },
-              },
+              type: 'fun_set_led',
+              id: 'starter_cp_led',
+              fields: { COLOR: '#ec4899' },
               next: {
                 block: {
-                  type: 'control_if',
-                  id: 'starter_cp_if',
+                  type: 'robot_drive',
+                  id: 'starter_cp_drive1',
+                  fields: { DIR: 'forward' },
                   inputs: {
-                    COND: {
-                      block: {
-                        type: 'sensor_obstacle_closer',
-                        id: 'starter_cp_sensor',
-                        inputs: {
-                          DIST: {
-                            shadow: {
-                              type: 'math_number',
-                              fields: { NUM: 240 },
-                            },
-                          },
-                        },
-                      },
-                    },
-                    DO: {
-                      block: {
-                        type: 'control_wait',
-                        id: 'starter_cp_wait',
-                        inputs: {
-                          SECS: {
-                            shadow: {
-                              type: 'math_number',
-                              fields: { NUM: 1.5 },
-                            },
-                          },
-                        },
+                    DIST: {
+                      shadow: {
+                        type: 'math_number',
+                        fields: { NUM: 400 },
                       },
                     },
                   },
                   next: {
                     block: {
-                      type: 'robot_drive',
-                      id: 'starter_cp_drive2',
-                      fields: { DIR: 'forward' },
+                      type: 'control_wait_until',
+                      id: 'starter_cp_wait_until',
                       inputs: {
-                        DIST: {
-                          shadow: {
-                            type: 'math_number',
-                            fields: { NUM: 400 },
+                        COND: {
+                          block: {
+                            type: 'sensor_path_clear',
+                            id: 'starter_cp_clear',
+                            inputs: {
+                              DIST: {
+                                shadow: {
+                                  type: 'math_number',
+                                  fields: { NUM: 260 },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                      next: {
+                        block: {
+                          type: 'robot_drive',
+                          id: 'starter_cp_drive2',
+                          fields: { DIR: 'forward' },
+                          inputs: {
+                            DIST: {
+                              shadow: {
+                                type: 'math_number',
+                                fields: { NUM: 400 },
+                              },
+                            },
                           },
                         },
                       },

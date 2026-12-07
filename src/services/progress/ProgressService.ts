@@ -1,8 +1,8 @@
-export type SceneId = 'mars_canyon' | 'toy_factory' | 'cyber_park';
+export type SceneId = 'sandbox_arena' | 'mars_canyon' | 'toy_factory' | 'cyber_park';
 
 export type WorkspaceJson = Record<string, unknown>;
 
-export type SyncStatus = 'saved' | 'saving' | 'offline';
+export type SyncStatus = 'saved' | 'saving' | 'local' | 'offline';
 
 export interface StudentProgressRecord {
   user_id: string;

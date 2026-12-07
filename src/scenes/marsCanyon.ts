@@ -51,47 +51,53 @@ export const marsCanyonScene: WorldSceneConfig = {
       languageVersion: 0,
       blocks: [
         {
-          type: 'fun_set_led',
-          id: 'starter_mars_led',
+          type: 'event_when_run',
+          id: 'starter_mars_flag',
           x: 36,
           y: 36,
-          fields: { COLOR: '#38bdf8' },
           next: {
             block: {
-              type: 'robot_drive',
-              id: 'starter_mars_drive1',
-              fields: { DIR: 'forward' },
-              inputs: {
-                DIST: {
-                  shadow: {
-                    type: 'math_number',
-                    fields: { NUM: 300 },
-                  },
-                },
-              },
+              type: 'fun_set_led',
+              id: 'starter_mars_led',
+              fields: { COLOR: '#38bdf8' },
               next: {
                 block: {
-                  type: 'robot_turn',
-                  id: 'starter_mars_turn1',
-                  fields: { DIR: 'right' },
+                  type: 'robot_drive',
+                  id: 'starter_mars_drive1',
+                  fields: { DIR: 'forward' },
                   inputs: {
-                    ANGLE: {
+                    DIST: {
                       shadow: {
                         type: 'math_number',
-                        fields: { NUM: 90 },
+                        fields: { NUM: 300 },
                       },
                     },
                   },
                   next: {
                     block: {
-                      type: 'robot_drive',
-                      id: 'starter_mars_drive2',
-                      fields: { DIR: 'forward' },
+                      type: 'robot_turn',
+                      id: 'starter_mars_turn1',
+                      fields: { DIR: 'right' },
                       inputs: {
-                        DIST: {
+                        ANGLE: {
                           shadow: {
                             type: 'math_number',
-                            fields: { NUM: 400 },
+                            fields: { NUM: 90 },
+                          },
+                        },
+                      },
+                      next: {
+                        block: {
+                          type: 'robot_drive',
+                          id: 'starter_mars_drive2',
+                          fields: { DIR: 'forward' },
+                          inputs: {
+                            DIST: {
+                              shadow: {
+                                type: 'math_number',
+                                fields: { NUM: 400 },
+                              },
+                            },
                           },
                         },
                       },

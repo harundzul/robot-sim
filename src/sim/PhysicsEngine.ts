@@ -145,6 +145,10 @@ export class PhysicsEngine {
     return Math.round(this.frontDistanceMeters * 100);
   }
 
+  getStarsCollected(): number {
+    return this.collectedIds.size;
+  }
+
   getTelemetry(): RobotTelemetry {
     const rawDeg = ((-this.pose.heading * 180) / Math.PI) % 360;
     const headingDeg = Math.round((rawDeg + 360) % 360) % 360;
@@ -277,12 +281,16 @@ export class PhysicsEngine {
       }
     }
 
-    // Goal zone check
-    const goalDist = Math.hypot(
-      this.pose.x - this.config.goal.x,
-      this.pose.z - this.config.goal.z,
-    );
-    result.inGoalZone = goalDist <= this.config.goal.radius;
+    // Goal zone check (disabled in Sandbox Free Play mode)
+    if (this.config.goal) {
+      const goalDist = Math.hypot(
+        this.pose.x - this.config.goal.x,
+        this.pose.z - this.config.goal.z,
+      );
+      result.inGoalZone = goalDist <= this.config.goal.radius;
+    } else {
+      result.inGoalZone = false;
+    }
 
     // Update front ultrasonic distance sensor reading
     this.frontDistanceMeters = this.computeFrontSensorDistance(colliders);
@@ -357,6 +365,7 @@ export class PhysicsEngine {
       wall: 'a wall',
       pylon: 'a cyber pylon',
       conveyor: 'a conveyor belt',
+      sensor_target: 'the Sensor Test Wall',
     };
     return {
       id: obs.id,
@@ -429,40 +438,49 @@ export class PhysicsEngine {
 
   /**
    * Virtual front ultrasonic raycast sensor.
-   * Casts a ray forward from the robot's front sensor barrel and returns
-   * the exact distance in meters (up to 5.0m = 500cm) to the nearest wall or obstacle.
+   * Casts a realistic 3-ray ultrasonic fan (center 0°, left +10°, right -10°)
+   * from the front sensor mount and returns the shortest distance in meters
+   * (up to 5.0m = 500cm) to any wall, static obstacle, closed gate, or moving drone.
    */
   computeFrontSensorDistance(precomputedColliders?: ActiveBoxCollider[]): number {
     const maxRange = 5.0; // 500 cm
-    const dirX = -Math.sin(this.pose.heading);
-    const dirZ = -Math.cos(this.pose.heading);
+    const colliders = precomputedColliders ?? this.getActiveColliders();
+    const half = this.config.arenaHalfSize;
 
-    const originX = this.pose.x + dirX * this.sensorOffsetForward;
-    const originZ = this.pose.z + dirZ * this.sensorOffsetForward;
+    const fwdX = -Math.sin(this.pose.heading);
+    const fwdZ = -Math.cos(this.pose.heading);
+    const originX = this.pose.x + fwdX * this.sensorOffsetForward;
+    const originZ = this.pose.z + fwdZ * this.sensorOffsetForward;
 
+    // 3-ray fan matching the visible ultrasonic cone
+    const rayAngles = [0, 0.175, -0.175]; // 0°, +10°, -10°
     let minDist = maxRange;
 
-    // 1. Arena boundary walls at x = ±halfSize, z = ±halfSize
-    const half = this.config.arenaHalfSize;
-    if (Math.abs(dirX) > 1e-6) {
-      const tx1 = (-half - originX) / dirX;
-      const tx2 = (half - originX) / dirX;
-      if (tx1 >= 0 && tx1 < minDist) minDist = tx1;
-      if (tx2 >= 0 && tx2 < minDist) minDist = tx2;
-    }
-    if (Math.abs(dirZ) > 1e-6) {
-      const tz1 = (-half - originZ) / dirZ;
-      const tz2 = (half - originZ) / dirZ;
-      if (tz1 >= 0 && tz1 < minDist) minDist = tz1;
-      if (tz2 >= 0 && tz2 < minDist) minDist = tz2;
-    }
+    for (const offsetAngle of rayAngles) {
+      const a = this.pose.heading + offsetAngle;
+      const dirX = -Math.sin(a);
+      const dirZ = -Math.cos(a);
 
-    // 2. All active AABB obstacles (static, closed gates, moving drones)
-    const colliders = precomputedColliders ?? this.getActiveColliders();
-    for (const box of colliders) {
-      const hitT = this.rayIntersectAABB(originX, originZ, dirX, dirZ, box);
-      if (hitT !== null && hitT >= 0 && hitT < minDist) {
-        minDist = hitT;
+      // 1. Arena boundary walls at x = ±halfSize, z = ±halfSize
+      if (Math.abs(dirX) > 1e-6) {
+        const tx1 = (-half - originX) / dirX;
+        const tx2 = (half - originX) / dirX;
+        if (tx1 >= 0 && tx1 < minDist) minDist = tx1;
+        if (tx2 >= 0 && tx2 < minDist) minDist = tx2;
+      }
+      if (Math.abs(dirZ) > 1e-6) {
+        const tz1 = (-half - originZ) / dirZ;
+        const tz2 = (half - originZ) / dirZ;
+        if (tz1 >= 0 && tz1 < minDist) minDist = tz1;
+        if (tz2 >= 0 && tz2 < minDist) minDist = tz2;
+      }
+
+      // 2. All active AABB obstacles (static, closed gates, moving drones)
+      for (const box of colliders) {
+        const hitT = this.rayIntersectAABB(originX, originZ, dirX, dirZ, box);
+        if (hitT !== null && hitT >= 0 && hitT < minDist) {
+          minDist = hitT;
+        }
       }
     }
 

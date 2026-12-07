@@ -186,7 +186,27 @@ export function buildSceneEnvironment(
   let skyTex: THREE.CanvasTexture;
   let groundTex: THREE.CanvasTexture;
 
-  if (config.id === 'mars_canyon') {
+  if (config.id === 'sandbox_arena') {
+    skyTex = createSkyGradientTexture('#38bdf8', '#bae6fd', '#ecfeff');
+    scene.fog = new THREE.FogExp2(0xe0f2fe, 0.012);
+    groundTex = createGridGroundTexture('#f8fafc', '#eef2ff', 'rgba(99,102,241,0.22)', 'rgba(16,185,129,0.25)');
+
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.1);
+    root.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xffffff, 1.35);
+    sun.position.set(10, 20, 12);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 45;
+    sun.shadow.camera.left = -10;
+    sun.shadow.camera.right = 10;
+    sun.shadow.camera.top = 10;
+    sun.shadow.camera.bottom = -10;
+    sun.shadow.bias = -0.0005;
+    root.add(sun);
+  } else if (config.id === 'mars_canyon') {
     skyTex = createSkyGradientTexture('#431407', '#c2410c', '#fdba74');
     scene.fog = new THREE.FogExp2(0xd97746, 0.022);
     groundTex = createGridGroundTexture('#c9683d', '#bc5c33', 'rgba(255,220,185,0.22)');
@@ -285,11 +305,13 @@ export function buildSceneEnvironment(
 
   // Outer surrounding terrain skirt
   const outerColor =
-    config.id === 'mars_canyon'
-      ? 0x9a3412
-      : config.id === 'toy_factory'
-        ? 0xcbd5e1
-        : 0x0b0820;
+    config.id === 'sandbox_arena'
+      ? 0xdbeafe
+      : config.id === 'mars_canyon'
+        ? 0x9a3412
+        : config.id === 'toy_factory'
+          ? 0xcbd5e1
+          : 0x0b0820;
   const outerFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(110, 110),
     new THREE.MeshStandardMaterial({ color: outerColor, roughness: 0.95 }),
@@ -359,6 +381,62 @@ export function buildSceneEnvironment(
       );
       band.position.y = obs.height * 0.52;
       group.add(band);
+    } else if (obs.kind === 'sensor_target') {
+      // Bright striped "SENSOR TEST WALL" with ultrasonic target sign for Sandbox practice
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#0ea5e9';
+        ctx.fillRect(0, 0, 512, 256);
+
+        // Caution stripes top & bottom
+        ctx.fillStyle = '#facc15';
+        for (let i = -256; i < 600; i += 48) {
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i + 24, 0);
+          ctx.lineTo(i + 8, 36);
+          ctx.lineTo(i - 16, 36);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(i, 220);
+          ctx.lineTo(i + 24, 220);
+          ctx.lineTo(i + 8, 256);
+          ctx.lineTo(i - 16, 256);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(28, 52, 456, 152);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 44px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('SENSOR TARGET', 256, 120);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('TEST DISTANCE SENSOR HERE', 256, 170);
+      }
+      const labelTex = new THREE.CanvasTexture(canvas);
+      labelTex.colorSpace = THREE.SRGBColorSpace;
+      disposableTextures.push(labelTex);
+
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 });
+      const frontMat = new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.3 });
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(obs.width, obs.height, obs.depth),
+        [sideMat, sideMat, sideMat, sideMat, frontMat, frontMat],
+      );
+      box.position.y = obs.height / 2;
+      box.castShadow = true;
+      box.receiveShadow = true;
+      group.add(box);
     } else if (obs.kind === 'conveyor') {
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.5 });
       const beltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
@@ -584,7 +662,9 @@ export function buildSceneEnvironment(
   }
 
   // ---- 11. Goal Zone (Landing Pad / Shipping Bay / Cyber Portal) ----
-  buildGoalVisual(config, root, ambientUpdaters);
+  if (config.goal) {
+    buildGoalVisual(config, root, ambientUpdaters);
+  }
 
   return {
     root,
@@ -624,11 +704,13 @@ function buildPerimeterAndAmbientProps(
   const wallThick = 0.4;
 
   const wallColor =
-    config.id === 'mars_canyon'
-      ? 0x7c2d12
-      : config.id === 'toy_factory'
-        ? 0x64748b
-        : 0x312e81;
+    config.id === 'sandbox_arena'
+      ? 0x6366f1
+      : config.id === 'mars_canyon'
+        ? 0x7c2d12
+        : config.id === 'toy_factory'
+          ? 0x64748b
+          : 0x312e81;
   const wallMat = new THREE.MeshStandardMaterial({
     color: wallColor,
     roughness: config.id === 'mars_canyon' ? 0.92 : 0.45,
@@ -651,7 +733,49 @@ function buildPerimeterAndAmbientProps(
   }
 
   // World-specific ambient polish
-  if (config.id === 'mars_canyon') {
+  if (config.id === 'sandbox_arena') {
+    // Cheerful corner beacons & North arrow on floor so kids learn orientation easily
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 0.55);
+    arrowShape.lineTo(0.32, 0.05);
+    arrowShape.lineTo(0.12, 0.05);
+    arrowShape.lineTo(0.12, -0.35);
+    arrowShape.lineTo(-0.12, -0.35);
+    arrowShape.lineTo(-0.12, 0.05);
+    arrowShape.lineTo(-0.32, 0.05);
+    arrowShape.closePath();
+
+    const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+    const arrowMesh = new THREE.Mesh(
+      arrowGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      }),
+    );
+    arrowMesh.rotation.x = -Math.PI / 2;
+    arrowMesh.position.set(0, 0.014, -1.25);
+    root.add(arrowMesh);
+
+    const postColors = [0x38bdf8, 0x22c55e, 0xfacc15, 0xf472b6];
+    const corners: Array<[number, number]> = [
+      [-half - 0.25, -half - 0.25],
+      [half + 0.25, -half - 0.25],
+      [-half - 0.25, half + 0.25],
+      [half + 0.25, half + 0.25],
+    ];
+    corners.forEach(([cx, cz], idx) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.26, 1.35, 14),
+        new THREE.MeshStandardMaterial({ color: postColors[idx], roughness: 0.35 }),
+      );
+      post.position.set(cx, 0.675, cz);
+      post.castShadow = true;
+      root.add(post);
+    });
+  } else if (config.id === 'mars_canyon') {
     // Low-poly craters on ground + distant canyon cliffs + floating Mars dust particles
     const craterMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.95 });
     const craters: Array<[number, number, number]> = [
@@ -801,6 +925,7 @@ function buildGoalVisual(
   root: THREE.Group,
   updaters: Array<(dt: number, simTime: number) => void>,
 ): void {
+  if (!config.goal) return;
   const { x, z, radius, kind } = config.goal;
   const group = new THREE.Group();
   group.position.set(x, 0, z);

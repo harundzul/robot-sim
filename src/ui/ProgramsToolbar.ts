@@ -4,30 +4,33 @@ import type {
 } from '../services/progress/ProgressService';
 
 export interface ProgramsToolbarCallbacks {
+  onOpenWorlds: () => void;
+  onLogout: () => void;
+  onRetrySync?: () => void;
   onSaveAs: (programName: string) => Promise<void>;
   onOpenMyPrograms: () => Promise<StudentProgramRecord[]>;
   onLoadProgram: (program: StudentProgramRecord) => void;
   onDeleteProgram: (programId: string) => Promise<void>;
   onLoadStarter: () => void;
   onClearWorkspace: () => void;
+  onNameRequired?: () => void;
 }
 
 /**
- * Compact Programs Toolbar above the Blockly workspace:
- * - Cloud sync status badge (Saved ✓, Saving..., or Offline)
- * - Save As button + friendly naming modal
- * - My Programs modal to load or delete saved programs for the current scene
- * - Quick Starter / Clear buttons & live block counter
+ * Clean Scratch-style Top Bar holding Worlds, Editable Active Program Name + Save,
+ * My Programs loader, Example/Clear, Save Status, and Student Account / Logout.
  */
 export class ProgramsToolbar {
   readonly element: HTMLElement;
   readonly modalsRoot: HTMLElement;
 
+  private readonly worldLabelEl: HTMLElement;
+  private readonly programNameInput: HTMLInputElement;
+  private readonly saveBtn: HTMLButtonElement;
   private readonly syncBadgeEl: HTMLElement;
-  private readonly blockCountEl: HTMLElement;
-  private readonly saveAsModal: HTMLElement;
-  private readonly saveAsInput: HTMLInputElement;
-  private readonly saveAsError: HTMLElement;
+  private readonly studentNameEl: HTMLElement;
+  private readonly devTagEl: HTMLElement;
+
   private readonly myProgramsModal: HTMLElement;
   private readonly programsListEl: HTMLElement;
   private readonly callbacks: ProgramsToolbarCallbacks;
@@ -35,68 +38,66 @@ export class ProgramsToolbar {
   constructor(callbacks: ProgramsToolbarCallbacks) {
     this.callbacks = callbacks;
 
-    this.element = document.createElement('div');
-    this.element.className = 'programs-toolbar';
+    this.element = document.createElement('header');
+    this.element.className = 'app-topbar';
     this.element.innerHTML = `
-      <div class="programs-toolbar-left">
-        <span class="toolbar-brand">🧩 Code Blocks</span>
-        <span class="block-count-pill">0 blocks</span>
-        <span class="sync-badge saved" title="Cloud sync status">Saved ✓</span>
-      </div>
-      <div class="programs-toolbar-actions">
-        <button type="button" class="btn-toolbar btn-save-as" title="Save program with a custom name">
-          💾 Save As
-        </button>
-        <button type="button" class="btn-toolbar btn-my-programs" title="Open saved programs for this world">
-          📂 My Programs
-        </button>
-        <button type="button" class="btn-toolbar btn-ghost btn-starter" title="Reset to starter blocks">
-          ✨ Starter
-        </button>
-        <button type="button" class="btn-toolbar btn-ghost btn-clear" title="Clear all blocks">
-          🗑️
-        </button>
-      </div>
-    `;
+      <div class="topbar-left">
+        <span class="topbar-brand">🤖 RoboQuest</span>
 
-    this.syncBadgeEl = this.element.querySelector('.sync-badge') as HTMLElement;
-    this.blockCountEl = this.element.querySelector('.block-count-pill') as HTMLElement;
+        <button type="button" class="btn-topbar btn-topbar-world" title="Switch Robot World">
+          🌍 <span class="topbar-world-label">Free Play Sandbox</span> ▾
+        </button>
 
-    // Modals container (mounted in App overlay root so it covers full screen cleanly)
-    this.modalsRoot = document.createElement('div');
+        <div class="topbar-divider"></div>
 
-    // ---- Save As Modal ----
-    this.saveAsModal = document.createElement('div');
-    this.saveAsModal.className = 'modal-backdrop hidden';
-    this.saveAsModal.innerHTML = `
-      <div class="modal-dialog modal-compact" role="dialog" aria-modal="true" aria-label="Save Program As">
-        <div class="modal-header">
-          <h2 class="modal-title">💾 Save Your Program</h2>
-          <button type="button" class="btn-icon-close btn-close-saveas" aria-label="Close">✕</button>
-        </div>
-        <form class="saveas-form">
-          <label class="field-label">
-            <span>Give your robot program a cool name!</span>
-            <input
-              type="text"
-              class="field-input saveas-input"
-              placeholder="e.g. Fast Mars Run"
-              maxlength="48"
-              required
-            />
-          </label>
-          <div class="login-error saveas-error hidden"></div>
-          <div class="modal-footer-actions">
-            <button type="button" class="btn-secondary btn-cancel-saveas">Cancel</button>
-            <button type="submit" class="btn-primary btn-confirm-saveas">Save Program</button>
-          </div>
+        <form class="topbar-save-form" novalidate>
+          <input
+            type="text"
+            class="topbar-program-input"
+            placeholder="Program name..."
+            maxlength="48"
+            aria-label="Current program name"
+            title="Type your program name here before clicking Save"
+          />
+          <button type="submit" class="btn-topbar btn-save-program" title="Save program under this name">
+            💾 Save
+          </button>
         </form>
+
+        <div class="topbar-program-actions">
+          <button type="button" class="btn-topbar btn-my-programs" title="Open saved programs for this world">
+            📂 My Programs
+          </button>
+          <button type="button" class="btn-topbar btn-ghost btn-starter" title="Load starter example blocks">
+            ✨ Example
+          </button>
+          <button type="button" class="btn-topbar btn-ghost btn-clear" title="Clear all blocks">
+            Clear
+          </button>
+        </div>
+
+        <button type="button" class="sync-badge saved" title="Your code automatically saves to your account">☁️ Saved</button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="topbar-student">
+          <span class="student-avatar">🧑‍🚀</span>
+          <span class="student-name">Explorer</span>
+          <span class="dev-badge hidden">LOCAL</span>
+          <button type="button" class="btn-logout" title="Log out">Logout</button>
+        </div>
       </div>
     `;
-    this.modalsRoot.appendChild(this.saveAsModal);
 
-    this.saveAsInput = this.saveAsModal.querySelector('.saveas-input') as HTMLInputElement;
-    this.saveAsError = this.saveAsModal.querySelector('.saveas-error') as HTMLElement;
+    this.worldLabelEl = this.element.querySelector('.topbar-world-label') as HTMLElement;
+    this.programNameInput = this.element.querySelector('.topbar-program-input') as HTMLInputElement;
+    this.saveBtn = this.element.querySelector('.btn-save-program') as HTMLButtonElement;
+    this.syncBadgeEl = this.element.querySelector('.sync-badge') as HTMLElement;
+    this.studentNameEl = this.element.querySelector('.student-name') as HTMLElement;
+    this.devTagEl = this.element.querySelector('.dev-badge') as HTMLElement;
+
+    // Modals container
+    this.modalsRoot = document.createElement('div');
 
     // ---- My Programs Modal ----
     this.myProgramsModal = document.createElement('div');
@@ -106,7 +107,7 @@ export class ProgramsToolbar {
         <div class="modal-header">
           <div>
             <h2 class="modal-title">📂 My Saved Programs</h2>
-            <p class="modal-subtitle">Load or manage your programs for this world.</p>
+            <p class="modal-subtitle">Load or manage your saved code for this world.</p>
           </div>
           <button type="button" class="btn-icon-close btn-close-programs" aria-label="Close">✕</button>
         </div>
@@ -121,17 +122,46 @@ export class ProgramsToolbar {
   }
 
   private bindEvents(): void {
-    const saveAsBtn = this.element.querySelector('.btn-save-as') as HTMLButtonElement;
+    this.element
+      .querySelector('.btn-topbar-world')
+      ?.addEventListener('click', () => this.callbacks.onOpenWorlds());
+    this.element
+      .querySelector('.btn-logout')
+      ?.addEventListener('click', () => this.callbacks.onLogout());
+    this.syncBadgeEl.addEventListener('click', () => {
+      this.callbacks.onRetrySync?.();
+    });
+
+    // Editable Program Name + Save submit
+    const saveForm = this.element.querySelector('.topbar-save-form') as HTMLFormElement;
+    saveForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = this.programNameInput.value.trim();
+      if (!name) {
+        this.programNameInput.classList.add('needs-name');
+        this.programNameInput.focus();
+        this.callbacks.onNameRequired?.();
+        window.setTimeout(() => this.programNameInput.classList.remove('needs-name'), 1200);
+        return;
+      }
+
+      this.saveBtn.disabled = true;
+      this.saveBtn.textContent = 'Saving...';
+      try {
+        await this.callbacks.onSaveAs(name);
+      } finally {
+        this.saveBtn.disabled = false;
+        this.saveBtn.textContent = '💾 Save';
+      }
+    });
+
+    this.programNameInput.addEventListener('input', () => {
+      this.programNameInput.classList.remove('needs-name');
+    });
+
     const myProgBtn = this.element.querySelector('.btn-my-programs') as HTMLButtonElement;
     const starterBtn = this.element.querySelector('.btn-starter') as HTMLButtonElement;
     const clearBtn = this.element.querySelector('.btn-clear') as HTMLButtonElement;
-
-    saveAsBtn.addEventListener('click', () => {
-      this.saveAsInput.value = '';
-      this.saveAsError.classList.add('hidden');
-      this.saveAsModal.classList.remove('hidden');
-      this.saveAsInput.focus();
-    });
 
     myProgBtn.addEventListener('click', async () => {
       this.myProgramsModal.classList.remove('hidden');
@@ -145,39 +175,6 @@ export class ProgramsToolbar {
     clearBtn.addEventListener('click', () => {
       if (window.confirm('Clear all blocks in your workspace?')) {
         this.callbacks.onClearWorkspace();
-      }
-    });
-
-    // Save As modal events
-    const closeSaveAs = () => this.saveAsModal.classList.add('hidden');
-    this.saveAsModal.querySelector('.btn-close-saveas')?.addEventListener('click', closeSaveAs);
-    this.saveAsModal.querySelector('.btn-cancel-saveas')?.addEventListener('click', closeSaveAs);
-    this.saveAsModal.addEventListener('click', (e) => {
-      if (e.target === this.saveAsModal) closeSaveAs();
-    });
-
-    const saveAsForm = this.saveAsModal.querySelector('.saveas-form') as HTMLFormElement;
-    saveAsForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const name = this.saveAsInput.value.trim();
-      if (!name) {
-        this.saveAsError.textContent = 'Please type a name for your program!';
-        this.saveAsError.classList.remove('hidden');
-        return;
-      }
-      const confirmBtn = this.saveAsModal.querySelector('.btn-confirm-saveas') as HTMLButtonElement;
-      confirmBtn.disabled = true;
-      confirmBtn.textContent = 'Saving...';
-      try {
-        await this.callbacks.onSaveAs(name);
-        closeSaveAs();
-      } catch (err) {
-        this.saveAsError.textContent =
-          err instanceof Error ? err.message : 'Could not save program.';
-        this.saveAsError.classList.remove('hidden');
-      } finally {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = 'Save Program';
       }
     });
 
@@ -199,7 +196,7 @@ export class ProgramsToolbar {
         this.programsListEl.innerHTML = `
           <div class="programs-empty">
             No saved programs yet for this world!<br/>
-            Click <strong>💾 Save As</strong> to save your awesome robot code.
+            Type a name in the top bar and click <strong>💾 Save</strong>.
           </div>
         `;
         return;
@@ -230,11 +227,12 @@ export class ProgramsToolbar {
           </div>
           <div class="program-row-actions">
             <button type="button" class="btn-program-load">Load</button>
-            <button type="button" class="btn-program-delete" title="Delete program">🗑️</button>
+            <button type="button" class="btn-program-delete" title="Delete program">Delete</button>
           </div>
         `;
 
         row.querySelector('.btn-program-load')?.addEventListener('click', () => {
+          this.setProgramName(prog.is_autosave ? '' : prog.program_name);
           this.callbacks.onLoadProgram(prog);
           this.myProgramsModal.classList.add('hidden');
         });
@@ -255,19 +253,36 @@ export class ProgramsToolbar {
     }
   }
 
-  setSyncStatus(status: SyncStatus): void {
-    this.syncBadgeEl.className = `sync-badge ${status}`;
-    if (status === 'saved') {
-      this.syncBadgeEl.textContent = 'Saved ✓';
-    } else if (status === 'saving') {
-      this.syncBadgeEl.textContent = 'Saving...';
-    } else {
-      this.syncBadgeEl.textContent = 'Offline';
-    }
+  setWorldName(name: string): void {
+    this.worldLabelEl.textContent = name;
   }
 
-  setBlockCount(count: number): void {
-    this.blockCountEl.textContent = `${count} ${count === 1 ? 'block' : 'blocks'}`;
+  setProgramName(name: string): void {
+    this.programNameInput.value = name;
+  }
+
+  setStudentInfo(displayName: string, isDevBypass = false): void {
+    this.studentNameEl.textContent = displayName;
+    this.devTagEl.classList.toggle('hidden', !isDevBypass);
+  }
+
+  setSyncStatus(status: SyncStatus, errorDetail?: string): void {
+    this.syncBadgeEl.className = `sync-badge ${status}`;
+    if (status === 'saved') {
+      this.syncBadgeEl.textContent = '☁️ Saved';
+      this.syncBadgeEl.title = 'Your code is safely saved to your cloud account.';
+    } else if (status === 'saving') {
+      this.syncBadgeEl.textContent = '☁️ Saving...';
+      this.syncBadgeEl.title = 'Saving your blocks...';
+    } else if (status === 'local') {
+      this.syncBadgeEl.textContent = '💻 Saved Locally';
+      this.syncBadgeEl.title = 'Local dev mode — saved in this browser.';
+    } else {
+      this.syncBadgeEl.textContent = '⚠️ Not Synced';
+      this.syncBadgeEl.title = errorDetail
+        ? `Cloud sync error: ${errorDetail} (click to retry)`
+        : 'Could not reach the cloud server (click to retry).';
+    }
   }
 }
 

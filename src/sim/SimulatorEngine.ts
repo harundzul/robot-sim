@@ -409,17 +409,19 @@ export class SimulatorEngine {
 
   private handleProgramEnd(): void {
     this.sound.setMotorHum(0);
-    const distToGoal = Math.hypot(
-      this.physics.pose.x - this.currentConfig.goal.x,
-      this.physics.pose.z - this.currentConfig.goal.z,
-    );
-    if (distToGoal <= this.currentConfig.goal.radius) {
-      this.triggerMissionComplete();
-    } else {
-      this.setRunState('idle');
-      this.callbacks.onProgramFinished?.(false);
-      this.emitTelemetry();
+    if (this.currentConfig.goal) {
+      const distToGoal = Math.hypot(
+        this.physics.pose.x - this.currentConfig.goal.x,
+        this.physics.pose.z - this.currentConfig.goal.z,
+      );
+      if (distToGoal <= this.currentConfig.goal.radius) {
+        this.triggerMissionComplete();
+        return;
+      }
     }
+    this.setRunState('idle');
+    this.callbacks.onProgramFinished?.(Boolean(this.currentConfig.isSandbox));
+    this.emitTelemetry();
   }
 
   private triggerMissionComplete(): void {

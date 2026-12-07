@@ -26,7 +26,7 @@ $$;
 -- ----------------------------------------------------------------------------
 create table if not exists public.student_progress (
   user_id uuid not null references auth.users (id) on delete cascade,
-  scene_id text not null check (scene_id in ('mars_canyon', 'toy_factory', 'cyber_park')),
+  scene_id text not null check (scene_id in ('sandbox_arena', 'mars_canyon', 'toy_factory', 'cyber_park')),
   mission_id text not null,
   stars smallint not null default 0 check (stars >= 0 and stars <= 3),
   best_block_count integer not null default 0 check (best_block_count >= 0),
@@ -83,7 +83,7 @@ create policy "Students can delete own progress"
 create table if not exists public.student_programs (
   id uuid not null default gen_random_uuid() primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
-  scene_id text not null check (scene_id in ('mars_canyon', 'toy_factory', 'cyber_park')),
+  scene_id text not null check (scene_id in ('sandbox_arena', 'mars_canyon', 'toy_factory', 'cyber_park')),
   program_name text not null check (char_length(trim(program_name)) > 0),
   workspace_json jsonb not null default '{}'::jsonb,
   is_autosave boolean not null default false,
@@ -131,3 +131,9 @@ create policy "Students can delete own programs"
   for delete
   to authenticated
   using (auth.uid() = user_id);
+
+-- Ensure authenticated role has table permissions and reload PostgREST schema cache
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.student_progress to authenticated;
+grant select, insert, update, delete on table public.student_programs to authenticated;
+notify pgrst, 'reload schema';
