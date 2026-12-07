@@ -1,0 +1,23 @@
+{
+  "name": "roboquest-3d-simulator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Gamified kid-friendly 3D differential-drive robot simulator with Three.js, Google Blockly, and Supabase",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "blockly": "^11.2.2",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  }
+}
